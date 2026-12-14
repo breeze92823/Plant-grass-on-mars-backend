@@ -3,7 +3,8 @@ import type { ColyseusTestServer } from "@colyseus/testing";
 
 import type appConfig from "../src/app.config.js";
 import { WorldState } from "../src/rooms/schema/WorldState.js";
-import { __setPlayersForTest, type PlayerDoc } from "../src/db.js";
+import { __setPlayersForTest } from "../src/db.js";
+import { __resetAccountsForTest } from "../src/accounts.js";
 import { SPIN_CAP, SPIN_EVERY_MS, SPIN_START, SPIN_WEDGES } from "../src/constants.js";
 import { accrue, rollWedge, spinStateFrom } from "../src/spin.js";
 import { testServer } from "./server.js";
@@ -13,7 +14,10 @@ describe("spin wheel", () => {
   let colyseus: ColyseusTestServer<typeof appConfig>;
   before(async () => (colyseus = await testServer()));
   beforeEach(async () => await colyseus.cleanup());
-  afterEach(() => __setPlayersForTest(null));
+  afterEach(() => {
+    __setPlayersForTest(null);
+    __resetAccountsForTest();
+  });
 
   it("accrues one free spin per interval up to the cap", () => {
     const s = { spins: 0, nextAt: 1000 };
@@ -33,61 +37,53 @@ describe("spin wheel", () => {
     assert.strictEqual(s.nextAt, 5000 + SPIN_EVERY_MS);
   });
 
-  it("rolls wedges by weight", () => {
+  it("rolls wedges by weight, which add up to 100%", () => {
+    assert.strictEqual(SPIN_WEDGES.reduce((n, w) => n + w.weight, 0), 100);
     assert.strictEqual(rollWedge(0).id, SPIN_WEDGES[0].id);
-    assert.strictEqual(rollWedge(0.9999999).id, "hugePet");
-    assert.strictEqual(rollWedge(0.36).id, "wins50");
+    assert.strictEqual(rollWedge(0.9999999).id, "jackpot");
+    assert.strictEqual(rollWedge(0.36).id, "pebble");
   });
 
-  it("spends a spin, rolls the prize on the server and saves the count", async () => {
-    const fake = fakePlayers([{ _id: "s1", trophies: 5, spins: 2, spinAt: Date.now() + 60_000, version: 1, updatedAt: new Date() }]);
-    __setPlayersForTest(fake);
+  const join = async (userId: string) => {
     const room = await colyseus.createRoom<WorldState>("world", {});
-    const c = await colyseus.connectTo(room, { userId: "s1" });
-    const got: any[] = [];
-    let state: any = null;
-    c.onMessage("progress", () => {});
-    c.onMessage("spins", (m: any) => (state = m));
-    c.onMessage("spinResult", (m: any) => got.push(m));
-    c.onMessage("daily", () => {});
+    const c = await colyseus.connectTo(room, { userId });
+    const got: { view: any; results: any[] } = { view: null, results: [] };
+    c.onMessage("rewards", (m: any) => (got.view = m));
+    c.onMessage("leaderboard", () => {});
+    c.onMessage("spinResult", (m: any) => got.results.push(m));
+    return { c, got };
+  };
+
+  it("spends a spin, rolls the prize on the server and saves the count and the money", async () => {
+    const fake = fakePlayers([{ _id: "s1", spins: 2, spinAt: Date.now() + 60_000, version: 1, updatedAt: new Date() }]);
+    __setPlayersForTest(fake);
     fake.release();
+    const { c, got } = await join("s1");
+    c.send("rewards");
     await sleep(150);
-    assert.strictEqual(state?.spins, 2);
+    assert.strictEqual(got.view?.spins.left, 2);
+    assert.strictEqual(got.view?.spins.wedges.length, SPIN_WEDGES.length);
 
     c.send("spin");
     c.send("spin");
     c.send("spin");
-    await sleep(200);
-    assert.strictEqual(got.length, 3);
-    assert.ok(got[0].ok && got[1].ok);
-    assert.ok(SPIN_WEDGES.some((w) => w.id === got[0].id));
-    assert.strictEqual(got[1].spins, 0);
-    assert.deepStrictEqual([got[2].ok, got[2].reason], [false, "none"]);
+    await sleep(250);
+    assert.deepStrictEqual(got.results.map((r) => r.ok), [true, true, false]);
+    assert.strictEqual(got.results[2].reason, "none");
+    assert.ok(SPIN_WEDGES.some((w) => w.id === got.results[0].id));
     assert.strictEqual(fake.docs.get("s1")?.spins, 0);
-    assert.strictEqual(fake.docs.get("s1")?.trophies, 5, "the rest of the save is untouched");
-
-    // A client save can't hand itself spins.
-    c.send("saveProgress", { spins: 99, spinAt: 0 });
-    await sleep(150);
-    assert.strictEqual(fake.docs.get("s1")?.spins, 0);
+    assert.strictEqual(fake.docs.get("s1")?.gift, got.results[0].money + got.results[1].money);
   });
 
   it("lets a guest spin without saving anything", async () => {
     const fake = fakePlayers();
     __setPlayersForTest(fake);
-    const room = await colyseus.createRoom<WorldState>("world", {});
-    const c = await colyseus.connectTo(room, { userId: "guest-q" });
-    let res: any = null;
-    c.onMessage("noProgress", () => {});
-    c.onMessage("spins", () => {});
-    c.onMessage("spinResult", (m: any) => (res = m));
-    c.onMessage("daily", () => {});
     fake.release();
-    await sleep(150);
+    const { c, got } = await join("guest-q");
     c.send("spin");
     await sleep(150);
-    assert.ok(res?.ok);
-    assert.strictEqual(res.spins, SPIN_START - 1);
+    assert.ok(got.results[0]?.ok);
+    assert.strictEqual(got.view.spins.left, SPIN_START - 1);
     assert.strictEqual(fake.docs.size, 0);
   });
 });

@@ -4,8 +4,11 @@ import type { ColyseusTestServer } from "@colyseus/testing";
 import type appConfig from "../src/app.config.js";
 import { WorldState } from "../src/rooms/schema/WorldState.js";
 import { __setPlayersForTest } from "../src/db.js";
+import { __resetAccountsForTest } from "../src/accounts.js";
 import { DAILY_DAYS } from "../src/constants.js";
 import { claimDaily, readDaily, rollDaily, utcDay } from "../src/daily.js";
+import { dailyMoney, payday } from "../src/rewards.js";
+import { xpForLevel } from "../src/economy.js";
 import { fakePlayers, sleep } from "./fakePlayers.js";
 import { testServer } from "./server.js";
 
@@ -34,62 +37,73 @@ describe("daily reward rules", () => {
     assert.ok(!rollDaily(s, 6), "a clock going back unlocks nothing");
     assert.strictEqual(readDaily({ dailyDay: 99 }).day, DAILY_DAYS);
   });
+
+  it("pays more at a higher Level", () => {
+    assert.strictEqual(payday(0), 100, "a floor for new players");
+    assert.strictEqual(payday(xpForLevel(10)), 2500, "the Hydro Sprayer's price");
+    const low = dailyMoney(0);
+    assert.strictEqual(low.length, DAILY_DAYS);
+    assert.deepStrictEqual([low[0], low[DAILY_DAYS - 1]], [10, 100]);
+  });
 });
 
 describe("daily reward room", () => {
   let colyseus: ColyseusTestServer<typeof appConfig>;
   before(async () => (colyseus = await testServer()));
   beforeEach(async () => await colyseus.cleanup());
-  afterEach(() => __setPlayersForTest(null));
+  afterEach(() => {
+    __setPlayersForTest(null);
+    __resetAccountsForTest();
+  });
 
-  it("unlocks today on join, stores claims and refuses a second claim", async () => {
+  const join = async (userId: string) => {
+    const room = await colyseus.createRoom<WorldState>("world", {});
+    const c = await colyseus.connectTo(room, { userId });
+    const got: { view: any; results: any[] } = { view: null, results: [] };
+    c.onMessage("rewards", (m: any) => (got.view = m));
+    c.onMessage("leaderboard", () => {});
+    c.onMessage("dailyResult", (m: any) => got.results.push(m));
+    return { c, got };
+  };
+
+  it("unlocks today, adds each claim to the waiting money and refuses a second claim", async () => {
     const today = utcDay();
     const fake = fakePlayers([{ _id: "d1", dailyDay: 1, dailyLast: today - 1, dailyClaimed: [0], version: 1, updatedAt: new Date() }]);
     __setPlayersForTest(fake);
-    const room = await colyseus.createRoom<WorldState>("world", {});
-    const c = await colyseus.connectTo(room, { userId: "d1" });
-    let daily: any = null;
-    const results: any[] = [];
-    c.onMessage("progress", () => {});
-    c.onMessage("daily", (m: any) => (daily = m));
-    c.onMessage("dailyResult", (m: any) => results.push(m));
     fake.release();
+    const { c, got } = await join("d1");
+    c.send("rewards");
     await sleep(150);
-    assert.strictEqual(daily?.unlocked, 2);
-    assert.deepStrictEqual(daily?.claimed, [0]);
-    assert.strictEqual(daily?.nextAt, (today + 1) * 86_400_000);
-    assert.strictEqual((fake.docs.get("d1") as any).dailyLast, today);
+    assert.strictEqual(got.view?.daily.unlocked, 2);
+    assert.deepStrictEqual(got.view?.daily.claimed, [0]);
+    assert.strictEqual(got.view?.daily.nextAt, (today + 1) * 86_400_000);
+    assert.strictEqual(fake.docs.get("d1")?.dailyLast, today);
 
     c.send("claimDaily", { day: 1 });
     c.send("claimDaily", { day: 1 });
     c.send("claimDaily", { day: 2 });
-    await sleep(150);
-    // The good claim answers after its write, so the refusals may come first.
-    assert.strictEqual(results.length, 3);
-    assert.deepStrictEqual(results.filter((r) => r.ok).map((r) => r.day), [1]);
-    assert.deepStrictEqual((fake.docs.get("d1") as any).dailyClaimed, [0, 1]);
-
-    // saveProgress can't touch the server-owned fields.
-    c.send("saveProgress", { trophies: 1, dailyDay: 7, dailyClaimed: [] });
-    await sleep(150);
-    assert.strictEqual((fake.docs.get("d1") as any).dailyDay, 2);
-    assert.deepStrictEqual((fake.docs.get("d1") as any).dailyClaimed, [0, 1]);
+    await sleep(200);
+    assert.deepStrictEqual(got.results.map((r) => r.ok), [true, false, false]);
+    assert.strictEqual(got.results[0].money, 15);
+    assert.deepStrictEqual(fake.docs.get("d1")?.dailyClaimed, [0, 1]);
+    assert.strictEqual(fake.docs.get("d1")?.gift, 15, "paid once");
+    assert.strictEqual(got.view.gift, 15);
   });
 
-  it("gives a guest a session-only calendar", async () => {
+  it("keeps a guest's calendar in memory, so rejoining can't claim twice", async () => {
     const fake = fakePlayers();
     __setPlayersForTest(fake);
     fake.release();
-    const room = await colyseus.createRoom<WorldState>("world", {});
-    const c = await colyseus.connectTo(room, { userId: "guest-q" });
-    let result: any = null;
-    c.onMessage("noProgress", () => {});
-    c.onMessage("daily", () => {});
-    c.onMessage("dailyResult", (m: any) => (result = m));
+    const first = await join("guest-q");
+    first.c.send("claimDaily", { day: 0 });
     await sleep(150);
-    c.send("claimDaily", { day: 0 });
+    assert.strictEqual(first.got.results[0]?.ok, true);
+    await first.c.leave();
+    const again = await join("guest-q");
+    again.c.send("claimDaily", { day: 0 });
     await sleep(150);
-    assert.strictEqual(result?.ok, true);
+    assert.strictEqual(again.got.results[0]?.ok, false);
+    assert.strictEqual(again.got.view.gift, 10);
     assert.strictEqual(fake.docs.size, 0, "a guest is never written");
   });
 });
