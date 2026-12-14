@@ -1,9 +1,8 @@
 import { SPIN_CAP, SPIN_EVERY_MS, SPIN_START, SPIN_WEDGES, SPINS_MAX } from "./constants.js";
 import { finite, clampInt } from "./sanitize.js";
 
-// The Spin wheel is the one server-authoritative system: the server owns each player's spin count
-// and free-spin clock and rolls every spin, so a client can neither give itself spins nor pick its
-// prize. The client only animates the result and grants the prize into its own (saved) state.
+// Spin wheel: the server owns each player's spin count and free-spin clock and rolls every spin,
+// so a client can neither give itself spins nor pick its prize. The client only animates it.
 
 export interface SpinState {
   spins: number; // spins ready to use

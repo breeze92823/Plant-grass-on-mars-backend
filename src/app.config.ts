@@ -2,15 +2,19 @@ import cors from "cors";
 import { defineServer, defineRoom, monitor, playground, WebSocketTransport } from "colyseus";
 
 import { WorldRoom } from "./rooms/WorldRoom.js";
+import { MarsRoom } from "./rooms/MarsRoom.js";
 import { MAX_PAYLOAD_BYTES } from "./constants.js";
 
 const server = defineServer({
-  // saveProgress carries the owned boats/engines/trails/pets, over the default 4 KB message cap.
+  // The host's planetPart carries packed square masks, over the default 4 KB message cap.
   transport: new WebSocketTransport({ maxPayload: MAX_PAYLOAD_BYTES }),
 
   rooms: {
-    // The client calls joinOrCreate("world", ...). Progress is shared across rooms via Mongo.
+    // The lobby: the client calls joinOrCreate("world", ...).
     world: defineRoom(WorldRoom),
+    // One per Mars trip, reached by id only: a launched party's (WorldRoom makes it) or a solo
+    // player's own `create("mars", ...)`.
+    mars: defineRoom(MarsRoom),
   },
 
   express: (app) => {
