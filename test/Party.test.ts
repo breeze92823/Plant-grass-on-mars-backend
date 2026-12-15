@@ -5,7 +5,7 @@ import type { ColyseusTestServer } from "@colyseus/testing";
 import type appConfig from "../src/app.config.js";
 import { WorldState, type PartyPad } from "../src/rooms/schema/WorldState.js";
 import {
-  PARTY_KICK_SECONDS, PARTY_LAUNCH_SECONDS, PARTY_MARS, PARTY_MAX, PARTY_PADS, PARTY_PICK_SECONDS, PARTY_WAIT_SECONDS,
+  PARTY_KICK_SECONDS, PARTY_LAUNCH_SECONDS, PARTY_MARS, PARTY_MAX, PARTY_PADS, PARTY_PICK_SECONDS, PARTY_QUICK_SECONDS, PARTY_WAIT_SECONDS,
 } from "../src/constants.js";
 import { Parties, type PartyEvent } from "../src/party.js";
 import { sleep } from "./fakePlayers.js";
@@ -56,6 +56,26 @@ describe("party rules", () => {
     assert.strictEqual(pads[0].state, "launching", "launches with whoever is there");
     parties.tick(PARTY_WAIT_SECONDS * S + PARTY_LAUNCH_SECONDS * S);
     assert.strictEqual(events.at(-1)!.type, "launch");
+  });
+
+  it("the leader may launch now: a short countdown, guests go along", () => {
+    const { parties, pads, events } = rules();
+    parties.reserve("a", 0, 0);
+    assert.strictEqual(parties.launchNow("a", 0), "notOpen", "pick a Mars first");
+    parties.confirm("a", 0, 0);
+    parties.join("b", 0, 0);
+    assert.strictEqual(parties.launchNow("b", 1), "notLeader");
+    assert.strictEqual(parties.launchNow("a", 1), null);
+    assert.deepStrictEqual([pads[0].state, pads[0].endsAt], ["launching", 1 + PARTY_QUICK_SECONDS * S]);
+    assert.strictEqual(parties.launchNow("a", 2), null, "asking again is harmless");
+    assert.strictEqual(pads[0].endsAt, 1 + PARTY_QUICK_SECONDS * S, "and never restarts the countdown");
+    parties.tick(1 + PARTY_QUICK_SECONDS * S);
+    const launch = events.at(-1) as Extract<PartyEvent, { type: "launch" }>;
+    assert.deepStrictEqual([launch.type, launch.members.map((m) => m.id)], ["launch", ["a", "b"]]);
+    // confirm with now: straight to the short countdown (a new player's first trip).
+    parties.reserve("c", 1, 10);
+    parties.confirm("c", 0, 10, true);
+    assert.deepStrictEqual([pads[1].state, pads[1].endsAt], ["launching", 10 + PARTY_QUICK_SECONDS * S]);
   });
 
   it("refuses the wrong requests", () => {

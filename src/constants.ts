@@ -65,6 +65,7 @@ export const PARTY_MARS = 3;
 export const PARTY_PICK_SECONDS = 30; // reserved: the leader picks a Mars, or the pad frees up
 export const PARTY_WAIT_SECONDS = 45; // open: guests may join; launches when the wait runs out
 export const PARTY_LAUNCH_SECONDS = 7; // launching: the countdown (full, or the wait ran out)
+export const PARTY_QUICK_SECONDS = 3; // launching: the countdown when the leader launches now
 export const PARTY_KICK_SECONDS = 40; // a kicked player stays off that party this long
 // How often the room advances the party timers.
 export const PARTY_TICK_MS = 100;

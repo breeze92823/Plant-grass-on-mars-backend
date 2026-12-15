@@ -54,7 +54,7 @@ export const TEAM = { bonusPerMate: 0.1, bonusMax: 0.3, xpBonus: 0.05, combo: 1.
 export const TOOLS = {
   canister: { price: 0, level: 1 },
   can: { price: 0, level: 1 },
-  duckbill: { price: 25, level: 1 },
+  duckbill: { price: 20, level: 1 }, // = the Tool bay's pay: the first purchase right after the first square
   mister: { price: 60, level: 2 },
   dropper: { price: 150, level: 3 },
   rainwand: { price: 400, level: 5 },

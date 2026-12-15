@@ -74,7 +74,7 @@ describe("economy rules", () => {
   it("prices are the design doc's Ring 1 numbers, in-game $", () => {
     assert.deepStrictEqual(
       Object.entries(TOOLS).map(([id, t]) => [id, t.price, t.level]),
-      [["canister", 0, 1], ["can", 0, 1], ["duckbill", 25, 1], ["mister", 60, 2], ["dropper", 150, 3], ["rainwand", 400, 5], ["blaster", 1200, 7], ["hydro", 2500, 10], ["mortar", 6000, 13], ["sprinkler", 9000, 16], ["mudcannon", 40000, 24], ["storm", 100000, 31], ["lance", 300000, 42]],
+      [["canister", 0, 1], ["can", 0, 1], ["duckbill", 20, 1], ["mister", 60, 2], ["dropper", 150, 3], ["rainwand", 400, 5], ["blaster", 1200, 7], ["hydro", 2500, 10], ["mortar", 6000, 13], ["sprinkler", 9000, 16], ["mudcannon", 40000, 24], ["storm", 100000, 31], ["lance", 300000, 42]],
     );
     assert.strictEqual(TANKS.prices.length, TANKS.sizes.length - 1);
     assert.strictEqual(MONEY.prices.length, MONEY.mult.length - 1);
@@ -185,8 +185,8 @@ describe("pay and XP on the server", () => {
       await sleep(50);
       return inb.got.buyResult;
     };
-    assert.deepStrictEqual(await ask(h, hIn, { what: "tool", id: "duckbill" }), { ok: true, what: "tool", id: "duckbill", price: 25 });
-    assert.deepStrictEqual([hIn.got.me.money, hIn.got.me.owned.includes("duckbill")], [975, true]);
+    assert.deepStrictEqual(await ask(h, hIn, { what: "tool", id: "duckbill" }), { ok: true, what: "tool", id: "duckbill", price: 20 });
+    assert.deepStrictEqual([hIn.got.me.money, hIn.got.me.owned.includes("duckbill")], [980, true]);
     assert.strictEqual((await ask(h, hIn, { what: "tool", id: "duckbill" })).reason, "owned");
     assert.strictEqual((await ask(h, hIn, { what: "tool", id: "dropper" })).reason, "locked", "the Soil workshop has not grown here");
     assert.strictEqual((await ask(h, hIn, { what: "tool", id: "blaster" })).reason, "level", "Level 7");
@@ -195,7 +195,7 @@ describe("pay and XP on the server", () => {
     assert.deepStrictEqual([hIn.got.me.tank.soil, hIn.got.me.soil, hIn.got.me.claimed], [1, 2, true]);
     assert.deepStrictEqual(await ask(h, hIn, { what: "tank", kind: "soil" }), { ok: true, what: "tank", kind: "soil", free: false, price: 40 });
     assert.deepStrictEqual(await ask(h, hIn, { what: "money" }), { ok: true, what: "money", price: 100 });
-    assert.deepStrictEqual([hIn.got.me.money, hIn.got.me.moneyLevel], [975 - 40 - 100, 1]);
+    assert.deepStrictEqual([hIn.got.me.money, hIn.got.me.moneyLevel], [980 - 40 - 100, 1]);
     assert.strictEqual((await ask(h, hIn, { what: "gems" })).reason, "bad");
 
     // The bought Duckbill pours.
