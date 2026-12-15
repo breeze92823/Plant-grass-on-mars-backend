@@ -108,13 +108,15 @@ export class WorldRoom extends Room<{ state: WorldState }> {
       await this.sendRewards(client);
     },
     // Lobby parties (party.ts): step on a free pad (`partyReserve` { pad }), pick its Mars
-    // (`partyConfirm` { mars }), step on someone's open pad (`partyJoin` { pad }), walk off /
+    // (`partyConfirm` { mars, now }: now = launch at once), stop waiting for guests (`partyLaunchNow`),
+    // step on someone's open pad (`partyJoin` { pad }), walk off /
     // close it (`partyLeave`), send a guest away (`partyKick` { id }), close Pick a Mars
     // (`partyCancel`). Refusals answer `partyRefused`.
     partyReserve: (client: Client, msg: { pad?: unknown }) =>
       this.party(client, "reserve", msg?.pad, () => this.parties.reserve(client.sessionId, msg?.pad, Date.now())),
-    partyConfirm: (client: Client, msg: { mars?: unknown }) =>
-      this.party(client, "confirm", -1, () => this.parties.confirm(client.sessionId, msg?.mars, Date.now())),
+    partyConfirm: (client: Client, msg: { mars?: unknown; now?: unknown }) =>
+      this.party(client, "confirm", -1, () => this.parties.confirm(client.sessionId, msg?.mars, Date.now(), msg?.now === true)),
+    partyLaunchNow: (client: Client) => this.party(client, "launchNow", -1, () => this.parties.launchNow(client.sessionId, Date.now())),
     partyJoin: (client: Client, msg: { pad?: unknown }) =>
       this.party(client, "join", msg?.pad, () => this.parties.join(client.sessionId, msg?.pad, Date.now())),
     partyLeave: (client: Client) => this.party(client, "leave", -1, () => this.parties.leave(client.sessionId, Date.now())),

@@ -1,7 +1,7 @@
 import { ArraySchema } from "@colyseus/schema";
 
 import {
-  PARTY_KICK_SECONDS, PARTY_LAUNCH_SECONDS, PARTY_MARS, PARTY_MAX, PARTY_PADS, PARTY_PICK_SECONDS, PARTY_WAIT_SECONDS,
+  PARTY_KICK_SECONDS, PARTY_LAUNCH_SECONDS, PARTY_MARS, PARTY_MAX, PARTY_PADS, PARTY_PICK_SECONDS, PARTY_QUICK_SECONDS, PARTY_WAIT_SECONDS,
 } from "./constants.js";
 import { PartyPad } from "./rooms/schema/WorldState.js";
 
@@ -14,7 +14,8 @@ import { PartyPad } from "./rooms/schema/WorldState.js";
 //                        | pick timer / cancel         | leader leaves / cancels
 //                        +------------> free <---------+
 // With nobody else on the station (`alone`) there is no one to wait for: an open pad counts down at
-// once.
+// once. The leader may also stop waiting (`launchNow`, or `confirm` with now): a short
+// PARTY_QUICK_SECONDS countdown, guests already aboard go along.
 //
 // A member is a sessionId; members[0] leads. Anyone may join a reserved or open party with room
 // (not one that is launching), unless its leader kicked them less than PARTY_KICK_SECONDS ago.
@@ -27,7 +28,7 @@ export type PartyEvent =
   | { type: "launch"; pad: number; members: PartyMember[]; mars: number }
   | { type: "disbanded"; pad: number; members: PartyMember[]; reason: DisbandReason };
 // Why a request was turned down (sent back as `partyRefused`).
-export type Refusal = "badPad" | "busy" | "taken" | "full" | "launching" | "kicked" | "notLeader" | "notReserved" | "notInParty";
+export type Refusal = "badPad" | "busy" | "taken" | "full" | "launching" | "kicked" | "notLeader" | "notReserved" | "notOpen" | "notInParty";
 
 const padIndex = (raw: unknown): number => (Number.isInteger(raw) && (raw as number) >= 0 && (raw as number) < PARTY_PADS ? (raw as number) : -1);
 
@@ -96,8 +97,8 @@ export class Parties {
     return null;
   }
 
-  // The leader picked a Mars: the pad opens to guests.
-  confirm(id: string, rawMars: unknown, now: number): Refusal | null {
+  // The leader picked a Mars: the pad opens to guests (or, with `launch`, counts down at once).
+  confirm(id: string, rawMars: unknown, now: number, launch = false): Refusal | null {
     const i = this.padOf(id);
     if (i < 0) return "notInParty";
     const pad = this.pads[i];
@@ -108,6 +109,19 @@ export class Parties {
     this.set(pad, "open", PARTY_WAIT_SECONDS, now);
     this.emit({ type: "confirmed", pad: i, mars: pad.mars });
     this.maybeLaunch(pad, now);
+    if (launch) this.launchNow(id, now);
+    return null;
+  }
+
+  // The leader stops waiting for guests: a short countdown (never a longer one).
+  launchNow(id: string, now: number): Refusal | null {
+    const i = this.padOf(id);
+    if (i < 0) return "notInParty";
+    const pad = this.pads[i];
+    if (pad.members[0] !== id) return "notLeader";
+    if (pad.state === "launching" && pad.endsAt <= now + PARTY_QUICK_SECONDS * 1000) return null;
+    if (pad.state !== "open" && pad.state !== "launching") return "notOpen";
+    this.set(pad, "launching", PARTY_QUICK_SECONDS, now);
     return null;
   }
 
